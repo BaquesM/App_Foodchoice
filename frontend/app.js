@@ -1919,6 +1919,19 @@ function addStepRow(initialText = "") {
     input.value = initialText;
     input.placeholder = "Détaillez cette étape (ex: Préchauffer le four à 180°C)...";
     input.required = true;
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            const nextRow = row.nextElementSibling;
+            const nextInput = nextRow ? nextRow.querySelector(".step-text") : null;
+            if (nextInput) {
+                nextInput.focus();
+            } else {
+                const createdInput = addStepRow();
+                if (createdInput) createdInput.focus();
+            }
+        }
+    });
 
     const btnRemove = document.createElement("button");
     btnRemove.type = "button";

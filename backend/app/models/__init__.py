@@ -8,6 +8,8 @@ from backend.app.models.recipe import (
     IngredientDiet,
     RecipeIngredient,
     UserIngredientPreference,
+    Cookbook,
+    CookbookShare,
 )
 
 __all__ = [
@@ -19,4 +21,6 @@ __all__ = [
     "IngredientDiet",
     "RecipeIngredient",
     "UserIngredientPreference",
+    "Cookbook",
+    "CookbookShare",
 ]

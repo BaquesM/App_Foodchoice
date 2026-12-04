@@ -196,3 +196,43 @@ class RecipeNotificationOut(BaseModel):
 class NotificationResponse(BaseModel):
     """Action response to a recipe update notification ('accept' or 'reject')."""
     action: str
+
+
+class CookbookSharedAccountOut(BaseModel):
+    """Recipient account with whom a cookbook is shared."""
+    account_id: int
+    display_name: str
+    username: str
+
+
+class CookbookCreate(BaseModel):
+    """Payload to create a new cookbook."""
+    title: str = Field(..., min_length=1, max_length=150)
+    description: Optional[str] = Field(default=None, max_length=500)
+
+
+class CookbookUpdate(BaseModel):
+    """Payload to rename or edit a cookbook's description."""
+    account_id: int
+    title: str = Field(..., min_length=1, max_length=150)
+    description: Optional[str] = Field(default=None, max_length=500)
+
+
+class CookbookShareCreate(BaseModel):
+    """Payload to share a cookbook with another account."""
+    account_id: int
+    target_account_id: int
+
+
+class CookbookOut(BaseModel):
+    """Cookbook summary output schema."""
+    id: int
+    account_id: int
+    author_name: str
+    title: str
+    description: Optional[str] = None
+    is_own: bool = True
+    shared_from_author: Optional[str] = None
+    recipe_ids: list[int] = Field(default_factory=list)
+    recipe_count: int = 0
+    shared_with: list[CookbookSharedAccountOut] = Field(default_factory=list)

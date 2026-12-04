@@ -1067,6 +1067,81 @@ def test_new_ingredient_allergens_and_diet_sync():
     db.close()
 
 
+def test_cookbooks_crud_recipes_and_sharing():
+    """Verify full cookbook lifecycle: create, attach recipes, editable shared copy with auto-sync, unshare, and safe delete."""
+    accounts = client.get("/api/accounts").json()
+    curie = next(a for a in accounts if a["username"] == "curie")
+    einstein = next(a for a in accounts if a["username"] == "einstein")
+
+    curie_recipes = client.get(f"/api/accounts/{curie['id']}/recipes").json()
+    assert len(curie_recipes) >= 2
+    recipe_1_id = curie_recipes[0]["recipe_id"]
+    recipe_2_id = curie_recipes[1]["recipe_id"]
+
+    # 1. Create cookbook for Curie and add recipe 1
+    create_res = client.post(
+        f"/api/accounts/{curie['id']}/cookbooks",
+        json={"title": "Livre de Mamie", "description": "Recettes de famille"},
+    )
+    assert create_res.status_code == 201
+    cb_id = create_res.json()["id"]
+
+    add_res = client.post(f"/api/cookbooks/{cb_id}/recipes/{recipe_1_id}?account_id={curie['id']}")
+    assert add_res.status_code == 200
+    assert add_res.json()["recipe_ids"] == [recipe_1_id]
+
+    # 2. Share cookbook with Einstein -> Einstein automatically gets an editable copy
+    share_res = client.post(
+        f"/api/cookbooks/{cb_id}/share",
+        json={"account_id": curie["id"], "target_account_id": einstein["id"]},
+    )
+    assert share_res.status_code == 200
+    assert any(u["account_id"] == einstein["id"] for u in share_res.json()["shared_with"])
+
+    einstein_books = client.get(f"/api/accounts/{einstein['id']}/cookbooks").json()
+    einstein_copy = next((b for b in einstein_books if b["title"] == "Livre de Mamie"), None)
+    assert einstein_copy is not None
+    assert einstein_copy["id"] != cb_id
+    assert einstein_copy["is_own"] is True
+    assert einstein_copy["shared_from_author"] == curie["display_name"]
+    assert einstein_copy["recipe_ids"] == [recipe_1_id]
+
+    # 3. Einstein modifies their copy (removes recipe 1) -> Curie's original is unaffected!
+    rm_einstein = client.delete(
+        f"/api/cookbooks/{einstein_copy['id']}/recipes/{recipe_1_id}?account_id={einstein['id']}"
+    )
+    assert rm_einstein.status_code == 200
+    assert rm_einstein.json()["recipe_ids"] == []
+
+    curie_books = client.get(f"/api/accounts/{curie['id']}/cookbooks").json()
+    curie_cb = next(b for b in curie_books if b["id"] == cb_id)
+    assert curie_cb["recipe_ids"] == [recipe_1_id]
+
+    # 4. Curie adds recipe 2 to her cookbook -> automatically synced to Einstein's copy!
+    add_2 = client.post(f"/api/cookbooks/{cb_id}/recipes/{recipe_2_id}?account_id={curie['id']}")
+    assert add_2.status_code == 200
+
+    einstein_books_after = client.get(f"/api/accounts/{einstein['id']}/cookbooks").json()
+    einstein_copy_after = next(b for b in einstein_books_after if b["id"] == einstein_copy["id"])
+    assert recipe_2_id in einstein_copy_after["recipe_ids"]
+
+    # 5. Curie revokes share -> Einstein keeps copy, but future sync is detached
+    unshare_res = client.delete(f"/api/cookbooks/{cb_id}/share/{einstein['id']}?account_id={curie['id']}")
+    assert unshare_res.status_code == 200
+    assert unshare_res.json()["shared_with"] == []
+
+    einstein_books_detached = client.get(f"/api/accounts/{einstein['id']}/cookbooks").json()
+    detached_copy = next(b for b in einstein_books_detached if b["id"] == einstein_copy["id"])
+    assert detached_copy["shared_from_author"] is None
+
+    # 6. Delete both cookbooks -> recipes themselves still exist
+    assert client.delete(f"/api/cookbooks/{cb_id}?account_id={curie['id']}").status_code == 200
+    assert client.delete(f"/api/cookbooks/{einstein_copy['id']}?account_id={einstein['id']}").status_code == 200
+    db = SessionLocal()
+    assert db.query(Recipe).filter_by(id=recipe_1_id).first() is not None
+    db.close()
+
+
 
 
 

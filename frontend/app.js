@@ -55,6 +55,11 @@ const state = {
     previousView: "view-search",
     loadedRecipesMap: new Map(),
     editingRecipeId: null,
+    cookbooks: [],
+    activeCookbookId: null,
+    editingCookbookId: null,
+    assigningRecipeId: null,
+    sharingCookbookId: null,
     seasonCalFilterCategory: "all",
     seasonCalSearchQuery: "",
     seasonCalFilterSeason: "all",
@@ -613,8 +618,8 @@ function setupViewNavigation() {
  * Switch the displayed view between Search, My Recipes, and Create Recipe.
  */
 function switchView(viewId) {
-    if (viewId === "view-create-recipe" && !state.activeAccountId) {
-        showToast("Veuillez sélectionner un compte connecté pour créer une recette.");
+    if ((viewId === "view-create-recipe" || viewId === "view-cookbooks") && !state.activeAccountId) {
+        showToast("Veuillez vous connecter pour accéder à cette section.");
         return;
     }
 
@@ -646,6 +651,9 @@ function switchView(viewId) {
     } else if (viewId === "view-search") {
         state.editingRecipeId = null;
         triggerSearch();
+    } else if (viewId === "view-cookbooks") {
+        state.editingRecipeId = null;
+        openCookbooksListView();
     } else if (viewId === "view-season-calendar") {
         state.editingRecipeId = null;
         renderSeasonCalendar();
@@ -657,6 +665,7 @@ function switchView(viewId) {
  */
 function updateAccountViewUI() {
     const tabMyRecipes = document.getElementById("tab-my-recipes");
+    const tabCookbooks = document.getElementById("tab-cookbooks");
     const tabCreateRecipe = document.getElementById("tab-create-recipe");
     const btnGoCreate = document.getElementById("btn-go-to-create");
     const myRecipesSubtitle = document.getElementById("my-recipes-subtitle");
@@ -678,6 +687,7 @@ function updateAccountViewUI() {
         if (loggedName) loggedName.textContent = state.currentUser.display_name;
 
         if (tabMyRecipes) tabMyRecipes.innerHTML = "📖 Mes Recettes";
+        if (tabCookbooks) tabCookbooks.style.display = "";
         if (tabCreateRecipe) tabCreateRecipe.style.display = "";
         if (btnGoCreate) btnGoCreate.style.display = "";
         if (groupWhoIsDining) groupWhoIsDining.style.display = "";
@@ -692,6 +702,7 @@ function updateAccountViewUI() {
         if (authLogged) authLogged.style.display = "none";
 
         if (tabMyRecipes) tabMyRecipes.innerHTML = "📖 Recettes";
+        if (tabCookbooks) tabCookbooks.style.display = "none";
         if (tabCreateRecipe) tabCreateRecipe.style.display = "none";
         if (btnGoCreate) btnGoCreate.style.display = "none";
         if (groupWhoIsDining) groupWhoIsDining.style.display = "none";
@@ -709,7 +720,7 @@ function updateAccountViewUI() {
             btnOwnOnly.classList.remove("active");
             state.recipeFilters.myRecipes.ownOnly = false;
         }
-        if (state.currentView === "view-create-recipe") {
+        if (state.currentView === "view-create-recipe" || state.currentView === "view-cookbooks") {
             switchView("view-search");
         }
     }
@@ -1399,6 +1410,7 @@ function setupRecipeFilterBarListeners() {
  */
 function setupEventListeners() {
     setupRecipeFilterBarListeners();
+    setupCookbookEventListeners();
 
     // Account switch
     const accountSelect = document.getElementById("account-select");
@@ -2704,11 +2716,18 @@ function renderRecipeCards(recipes, targetContainerId = "recipes-list", showMatc
         }).join("");
 
         // Sharing actions row
+        const addToCookbookBtn = state.activeAccountId
+            ? `<button type="button" class="btn-secondary btn-sm btn-add-to-cookbook" data-id="${rec.recipe_id}" title="Ajouter ou retirer cette recette d'un livre">📚 Livret</button>`
+            : "";
+
         let actionsRow = `
             <div class="recipe-actions-row">
-                <button type="button" class="btn-secondary btn-sm btn-copy-link" data-token="${rec.share_token}">
-                    🔗 Copier le lien de partage
-                </button>
+                <div class="sharing-buttons-group">
+                    <button type="button" class="btn-secondary btn-sm btn-copy-link" data-token="${rec.share_token}">
+                        🔗 Copier le lien de partage
+                    </button>
+                    ${addToCookbookBtn}
+                </div>
         `;
 
         if (rec.is_own) {
@@ -2827,6 +2846,14 @@ function attachCardActionListeners(containerId) {
             if (rec) {
                 openEditRecipeForm(rec);
             }
+        });
+    });
+
+    // Add recipe to cookbook button
+    parent.querySelectorAll(".btn-add-to-cookbook").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const recipeId = parseInt(btn.getAttribute("data-id"), 10);
+            openRecipeCookbooksModal(recipeId);
         });
     });
 
@@ -3338,4 +3365,653 @@ function formatMonthsRange(months) {
         return `${shortNames[sorted[0]]} à ${shortNames[sorted[sorted.length - 1]]}`;
     }
     return sorted.map((m) => shortNames[m]).join(", ");
+}
+
+// ==========================================
+// COOKBOOKS / LIVRET MODULE
+// ==========================================
+
+function setupCookbookEventListeners() {
+    const btnNew = document.getElementById("btn-new-cookbook");
+    if (btnNew) {
+        btnNew.addEventListener("click", () => openCookbookFormModal(null));
+    }
+
+    const btnBack = document.getElementById("btn-back-to-cookbooks");
+    if (btnBack) {
+        btnBack.addEventListener("click", () => openCookbooksListView());
+    }
+
+    // Create / Edit cookbook modal
+    const modalForm = document.getElementById("modal-cookbook-form");
+    const closeForm = () => { if (modalForm) modalForm.style.display = "none"; };
+    document.getElementById("btn-close-cookbook-form")?.addEventListener("click", closeForm);
+    document.getElementById("btn-cancel-cookbook-form")?.addEventListener("click", closeForm);
+    document.getElementById("form-cookbook")?.addEventListener("submit", handleSaveCookbookSubmit);
+
+    // Detail actions
+    document.getElementById("btn-cookbook-add-recipes")?.addEventListener("click", () => {
+        const cb = state.cookbooks.find((c) => c.id === state.activeCookbookId);
+        if (cb) openCookbookRecipesPickerModal(cb);
+    });
+    document.getElementById("btn-cookbook-share")?.addEventListener("click", () => {
+        const cb = state.cookbooks.find((c) => c.id === state.activeCookbookId);
+        if (cb) openCookbookShareModal(cb);
+    });
+    document.getElementById("btn-cookbook-edit")?.addEventListener("click", () => {
+        const cb = state.cookbooks.find((c) => c.id === state.activeCookbookId);
+        if (cb) openCookbookFormModal(cb);
+    });
+    document.getElementById("btn-cookbook-delete")?.addEventListener("click", () => {
+        const cb = state.cookbooks.find((c) => c.id === state.activeCookbookId);
+        if (cb) handleDeleteCookbook(cb);
+    });
+
+    // Pick recipes modal
+    const modalPick = document.getElementById("modal-cookbook-recipes");
+    const closePick = () => {
+        if (modalPick) modalPick.style.display = "none";
+        if (state.activeCookbookId) openCookbookDetail(state.activeCookbookId);
+    };
+    document.getElementById("btn-close-cookbook-recipes")?.addEventListener("click", closePick);
+    document.getElementById("btn-done-cookbook-recipes")?.addEventListener("click", closePick);
+    document.getElementById("cookbook-recipes-filter")?.addEventListener("input", () => {
+        renderCookbookRecipesChecklist();
+    });
+
+    // Assign recipe -> cookbooks modal (from Mes Recettes)
+    const modalAssign = document.getElementById("modal-recipe-cookbooks");
+    const closeAssign = () => { if (modalAssign) modalAssign.style.display = "none"; };
+    document.getElementById("btn-close-recipe-cookbooks")?.addEventListener("click", closeAssign);
+    document.getElementById("btn-done-recipe-cookbooks")?.addEventListener("click", closeAssign);
+    document.getElementById("btn-quick-create-cookbook")?.addEventListener("click", handleQuickCreateCookbookForRecipe);
+
+    // Share cookbook modal
+    const modalShare = document.getElementById("modal-cookbook-share");
+    const closeShare = () => {
+        if (modalShare) modalShare.style.display = "none";
+        if (state.currentView === "view-cookbooks") {
+            if (state.activeCookbookId) {
+                openCookbookDetail(state.activeCookbookId);
+            } else {
+                renderCookbooksGrid();
+            }
+        }
+    };
+    document.getElementById("btn-close-cookbook-share")?.addEventListener("click", closeShare);
+    document.getElementById("btn-done-cookbook-share")?.addEventListener("click", closeShare);
+    document.getElementById("btn-confirm-cookbook-share")?.addEventListener("click", handleConfirmCookbookShare);
+}
+
+async function loadAccountCookbooks() {
+    if (!state.activeAccountId) {
+        state.cookbooks = [];
+        return [];
+    }
+    try {
+        const res = await fetch(`/api/accounts/${state.activeAccountId}/cookbooks`);
+        if (res.ok) {
+            state.cookbooks = await res.json();
+            return state.cookbooks;
+        }
+    } catch (err) {
+        console.error("Failed to load cookbooks:", err);
+    }
+    return state.cookbooks;
+}
+
+async function openCookbooksListView() {
+    state.activeCookbookId = null;
+    const listSec = document.getElementById("cookbooks-list-section");
+    const detailSec = document.getElementById("cookbook-detail-section");
+    if (listSec) listSec.style.display = "block";
+    if (detailSec) detailSec.style.display = "none";
+
+    await loadAccountCookbooks();
+    renderCookbooksGrid();
+}
+
+function renderCookbooksGrid() {
+    const grid = document.getElementById("cookbooks-grid");
+    if (!grid) return;
+
+    if (!state.cookbooks || state.cookbooks.length === 0) {
+        grid.innerHTML = `
+            <div class="empty-state">
+                <p>📚 Votre livret est encore vide.</p>
+                <p class="text-muted text-sm">Créez votre premier livre (ex : « Livre de Mamie ») pour y regrouper vos recettes !</p>
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = state.cookbooks.map((cb) => {
+        const countLabel = `${cb.recipe_count} recette${cb.recipe_count > 1 ? "s" : ""}`;
+        const sharedByBadge = cb.shared_from_author
+            ? `<span class="pill-shared-book">🤝 Partagé par ${cb.shared_from_author}</span>`
+            : "";
+        const sharedWithHtml = cb.is_own && cb.shared_with && cb.shared_with.length > 0
+            ? `<div class="cookbook-shared-bar">👥 Partagé avec : ${cb.shared_with.map((u) => `<strong>${u.display_name}</strong>`).join(", ")}</div>`
+            : "";
+        const ownerBtns = cb.is_own
+            ? `
+                <button type="button" class="btn-secondary btn-sm btn-cb-share" data-id="${cb.id}">🤝 Partager</button>
+                <button type="button" class="btn-secondary btn-sm btn-cb-edit" data-id="${cb.id}">✏️</button>
+                <button type="button" class="btn-danger-outline btn-sm btn-cb-delete" data-id="${cb.id}">🗑️</button>
+            `
+            : "";
+
+        return `
+            <div class="cookbook-card" data-id="${cb.id}">
+                <div class="cookbook-card-header">
+                    <h3 class="cookbook-card-title" data-id="${cb.id}">📖 ${cb.title}</h3>
+                    <span class="cookbook-count-badge">${countLabel}</span>
+                </div>
+                ${sharedByBadge}
+                ${cb.description ? `<p class="cookbook-card-desc">${cb.description}</p>` : ""}
+                ${sharedWithHtml}
+                <div class="cookbook-card-actions">
+                    <button type="button" class="btn-primary btn-sm btn-cb-open" data-id="${cb.id}">Ouvrir</button>
+                    ${ownerBtns}
+                </div>
+            </div>
+        `;
+    }).join("");
+
+    grid.querySelectorAll(".cookbook-card-title, .btn-cb-open").forEach((el) => {
+        el.addEventListener("click", () => {
+            openCookbookDetail(parseInt(el.getAttribute("data-id"), 10));
+        });
+    });
+    grid.querySelectorAll(".btn-cb-share").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const cb = state.cookbooks.find((c) => c.id === parseInt(btn.getAttribute("data-id"), 10));
+            if (cb) openCookbookShareModal(cb);
+        });
+    });
+    grid.querySelectorAll(".btn-cb-edit").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const cb = state.cookbooks.find((c) => c.id === parseInt(btn.getAttribute("data-id"), 10));
+            if (cb) openCookbookFormModal(cb);
+        });
+    });
+    grid.querySelectorAll(".btn-cb-delete").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const cb = state.cookbooks.find((c) => c.id === parseInt(btn.getAttribute("data-id"), 10));
+            if (cb) handleDeleteCookbook(cb);
+        });
+    });
+}
+
+async function openCookbookDetail(cookbookId) {
+    await loadAccountCookbooks();
+    const cb = state.cookbooks.find((c) => c.id === cookbookId);
+    if (!cb) {
+        openCookbooksListView();
+        return;
+    }
+
+    state.activeCookbookId = cookbookId;
+    const listSec = document.getElementById("cookbooks-list-section");
+    const detailSec = document.getElementById("cookbook-detail-section");
+    if (listSec) listSec.style.display = "none";
+    if (detailSec) detailSec.style.display = "block";
+
+    const titleEl = document.getElementById("cookbook-detail-title");
+    const descEl = document.getElementById("cookbook-detail-desc");
+    const authorBadge = document.getElementById("cookbook-detail-author-badge");
+    const sharedBar = document.getElementById("cookbook-detail-shared-bar");
+    const ownerActions = document.getElementById("cookbook-detail-owner-actions");
+
+    if (titleEl) titleEl.textContent = `📖 ${cb.title}`;
+    if (descEl) {
+        descEl.textContent = cb.description || "";
+        descEl.style.display = cb.description ? "block" : "none";
+    }
+    if (authorBadge) {
+        if (cb.shared_from_author) {
+            authorBadge.textContent = `🤝 Partagé par ${cb.shared_from_author}`;
+            authorBadge.style.display = "inline-flex";
+        } else {
+            authorBadge.style.display = "none";
+        }
+    }
+    if (sharedBar) {
+        if (cb.is_own && cb.shared_with && cb.shared_with.length > 0) {
+            sharedBar.innerHTML = `👥 Partagé avec : ${cb.shared_with.map((u) => `<strong>${u.display_name}</strong>`).join(", ")}`;
+            sharedBar.style.display = "flex";
+        } else {
+            sharedBar.style.display = "none";
+        }
+    }
+    if (ownerActions) {
+        ownerActions.style.display = cb.is_own ? "flex" : "none";
+    }
+
+    const container = document.getElementById("cookbook-recipes-list");
+    if (container) container.innerHTML = `<div class="loading-state">Chargement des recettes...</div>`;
+
+    try {
+        const res = await fetch(`/api/cookbooks/${cookbookId}/recipes?account_id=${state.activeAccountId}`);
+        if (res.ok) {
+            const recipes = await res.json();
+            recipes.forEach((r) => state.loadedRecipesMap.set(r.recipe_id, r));
+            renderCookbookRecipesList(cb, recipes);
+        }
+    } catch (err) {
+        console.error("Failed to load cookbook recipes:", err);
+        if (container) container.innerHTML = `<div class="empty-state">Erreur lors du chargement des recettes.</div>`;
+    }
+}
+
+function renderCookbookRecipesList(cb, recipes) {
+    const container = document.getElementById("cookbook-recipes-list");
+    if (!container) return;
+
+    if (!recipes || recipes.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <p>Aucune recette dans « ${cb.title} » pour l'instant.</p>
+                ${cb.is_own ? '<p class="text-muted text-sm">Cliquez sur « + Ajouter des recettes » pour y associer vos recettes existantes !</p>' : ""}
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = "";
+    recipes.forEach((rec) => {
+        const card = document.createElement("div");
+        card.className = "recipe-card";
+        const allergenIconsHtml = renderRecipeAllergenIcons(rec.allergens);
+        const freezableHtml = rec.is_freezable ? `<span class="pill-freezable">❄️ Congélable</span>` : "";
+        const removeBtnHtml = cb.is_own
+            ? `<div class="cookbook-recipe-row-actions"><button type="button" class="btn-danger-outline btn-sm btn-remove-from-cookbook" data-recipe-id="${rec.recipe_id}">✕ Retirer du livre</button></div>`
+            : "";
+
+        card.innerHTML = `
+            <div class="recipe-card-header">
+                <div>
+                    <div class="recipe-title-row">
+                        <h4 class="recipe-title"><a href="javascript:void(0)" class="recipe-title-link" data-recipe-id="${rec.recipe_id}">${rec.title}</a></h4>
+                        ${allergenIconsHtml}
+                    </div>
+                    <div class="recipe-meta">
+                        <span>⏱️ Prépa : ${rec.prep_time_minutes} min</span>
+                        <span>🔥 Cuisson : ${rec.cook_time_minutes} min</span>
+                        <span>🍽️ Portions : ${rec.servings} pers.</span>
+                        <span>👤 ${rec.author_name}</span>
+                    </div>
+                </div>
+                ${freezableHtml ? `<div class="recipe-card-header-right">${freezableHtml}</div>` : ""}
+            </div>
+            ${removeBtnHtml}
+        `;
+
+        card.querySelector(".recipe-title-link")?.addEventListener("click", () => {
+            openRecipeDetailPage(rec);
+        });
+        card.querySelector(".btn-remove-from-cookbook")?.addEventListener("click", async () => {
+            const res = await fetch(
+                `/api/cookbooks/${cb.id}/recipes/${rec.recipe_id}?account_id=${state.activeAccountId}`,
+                { method: "DELETE" }
+            );
+            if (res.ok) {
+                showToast(`« ${rec.title} » retirée de « ${cb.title} ».`);
+                openCookbookDetail(cb.id);
+            }
+        });
+        container.appendChild(card);
+    });
+}
+
+function openCookbookFormModal(cb) {
+    state.editingCookbookId = cb ? cb.id : null;
+    const modal = document.getElementById("modal-cookbook-form");
+    const titleHeader = document.getElementById("modal-cookbook-form-title");
+    const titleInput = document.getElementById("cookbook-title-input");
+    const descInput = document.getElementById("cookbook-desc-input");
+
+    if (titleHeader) titleHeader.textContent = cb ? "✏️ Modifier le livre" : "📚 Nouveau livre";
+    if (titleInput) titleInput.value = cb ? cb.title : "";
+    if (descInput) descInput.value = cb && cb.description ? cb.description : "";
+    if (modal) {
+        modal.style.display = "flex";
+        titleInput?.focus();
+    }
+}
+
+async function handleSaveCookbookSubmit(e) {
+    e.preventDefault();
+    if (!state.activeAccountId) return;
+
+    const title = document.getElementById("cookbook-title-input")?.value.trim() || "";
+    const description = document.getElementById("cookbook-desc-input")?.value.trim() || null;
+    if (!title) return;
+
+    const isEditing = !!state.editingCookbookId;
+    const url = isEditing
+        ? `/api/cookbooks/${state.editingCookbookId}`
+        : `/api/accounts/${state.activeAccountId}/cookbooks`;
+    const method = isEditing ? "PUT" : "POST";
+    const body = isEditing
+        ? { account_id: state.activeAccountId, title, description }
+        : { title, description };
+
+    try {
+        const res = await fetch(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        if (res.ok) {
+            const saved = await res.json();
+            document.getElementById("modal-cookbook-form").style.display = "none";
+            showToast(isEditing ? `Livre « ${saved.title} » modifié !` : `Livre « ${saved.title} » créé !`);
+            await loadAccountCookbooks();
+            if (state.activeCookbookId === saved.id) {
+                openCookbookDetail(saved.id);
+            } else {
+                renderCookbooksGrid();
+            }
+        } else {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.detail || "Erreur lors de l'enregistrement du livre.");
+        }
+    } catch (err) {
+        console.error("Failed to save cookbook:", err);
+        showToast("Erreur réseau.");
+    }
+}
+
+async function handleDeleteCookbook(cb) {
+    if (!confirm(`Supprimer le livre « ${cb.title} » ?\n\nVos recettes ne seront pas supprimées.`)) return;
+    try {
+        const res = await fetch(`/api/cookbooks/${cb.id}?account_id=${state.activeAccountId}`, {
+            method: "DELETE",
+        });
+        if (res.ok) {
+            showToast(`Livre « ${cb.title} » supprimé.`);
+            openCookbooksListView();
+        }
+    } catch (err) {
+        console.error("Failed to delete cookbook:", err);
+    }
+}
+
+let _cookbookPickerAllRecipes = [];
+
+async function openCookbookRecipesPickerModal(cb) {
+    const modal = document.getElementById("modal-cookbook-recipes");
+    const titleEl = document.getElementById("modal-cookbook-recipes-title");
+    const filterInput = document.getElementById("cookbook-recipes-filter");
+    const listEl = document.getElementById("cookbook-recipes-checklist");
+
+    if (titleEl) titleEl.textContent = `📖 Recettes pour « ${cb.title} »`;
+    if (filterInput) filterInput.value = "";
+    if (listEl) listEl.innerHTML = `<div class="loading-state">Chargement des recettes...</div>`;
+    if (modal) modal.style.display = "flex";
+
+    try {
+        const res = await fetch(`/api/accounts/${state.activeAccountId}/recipes?include_public=true`);
+        if (res.ok) {
+            _cookbookPickerAllRecipes = await res.json();
+            renderCookbookRecipesChecklist();
+        }
+    } catch (err) {
+        console.error("Failed to load recipes for cookbook picker:", err);
+    }
+}
+
+function renderCookbookRecipesChecklist() {
+    const listEl = document.getElementById("cookbook-recipes-checklist");
+    const filterVal = (document.getElementById("cookbook-recipes-filter")?.value || "").trim().toLowerCase();
+    const cb = state.cookbooks.find((c) => c.id === state.activeCookbookId);
+    if (!listEl || !cb) return;
+
+    const inBook = new Set(cb.recipe_ids || []);
+    const filtered = _cookbookPickerAllRecipes.filter((r) =>
+        !filterVal || r.title.toLowerCase().includes(filterVal)
+    );
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="empty-state">Aucune recette trouvée.</div>`;
+        return;
+    }
+
+    listEl.innerHTML = "";
+    filtered.forEach((rec) => {
+        const label = document.createElement("label");
+        label.className = "cookbook-checklist-item";
+
+        const left = document.createElement("span");
+        left.className = "cookbook-checklist-left";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = inBook.has(rec.recipe_id);
+        checkbox.addEventListener("change", async () => {
+            const method = checkbox.checked ? "POST" : "DELETE";
+            const res = await fetch(
+                `/api/cookbooks/${cb.id}/recipes/${rec.recipe_id}?account_id=${state.activeAccountId}`,
+                { method }
+            );
+            if (res.ok) {
+                const updated = await res.json();
+                const idx = state.cookbooks.findIndex((c) => c.id === updated.id);
+                if (idx >= 0) state.cookbooks[idx] = updated;
+            }
+        });
+
+        const titleSpan = document.createElement("span");
+        titleSpan.textContent = rec.title;
+        left.appendChild(checkbox);
+        left.appendChild(titleSpan);
+
+        const meta = document.createElement("span");
+        meta.className = "text-muted text-sm";
+        meta.textContent = rec.is_own ? "Ma recette" : rec.author_name;
+
+        label.appendChild(left);
+        label.appendChild(meta);
+        listEl.appendChild(label);
+    });
+}
+
+async function openRecipeCookbooksModal(recipeId) {
+    if (!state.activeAccountId) return;
+    state.assigningRecipeId = recipeId;
+    const rec = state.loadedRecipesMap.get(recipeId);
+
+    const modal = document.getElementById("modal-recipe-cookbooks");
+    const subtitle = document.getElementById("modal-recipe-cookbooks-subtitle");
+    const quickInput = document.getElementById("quick-cookbook-title");
+    if (subtitle) subtitle.textContent = rec ? `Recette : ${rec.title}` : "";
+    if (quickInput) quickInput.value = "";
+    if (modal) modal.style.display = "flex";
+
+    await loadAccountCookbooks();
+    renderRecipeCookbooksChecklist();
+}
+
+function renderRecipeCookbooksChecklist() {
+    const listEl = document.getElementById("recipe-cookbooks-checklist");
+    if (!listEl) return;
+
+    const ownBooks = (state.cookbooks || []).filter((c) => c.is_own);
+    if (ownBooks.length === 0) {
+        listEl.innerHTML = `<p class="text-muted text-sm">Vous n'avez pas encore de livre. Créez-en un juste ci-dessous !</p>`;
+        return;
+    }
+
+    listEl.innerHTML = "";
+    ownBooks.forEach((cb) => {
+        const label = document.createElement("label");
+        label.className = "cookbook-checklist-item";
+
+        const left = document.createElement("span");
+        left.className = "cookbook-checklist-left";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = (cb.recipe_ids || []).includes(state.assigningRecipeId);
+        checkbox.addEventListener("change", async () => {
+            const method = checkbox.checked ? "POST" : "DELETE";
+            const res = await fetch(
+                `/api/cookbooks/${cb.id}/recipes/${state.assigningRecipeId}?account_id=${state.activeAccountId}`,
+                { method }
+            );
+            if (res.ok) {
+                const updated = await res.json();
+                const idx = state.cookbooks.findIndex((c) => c.id === updated.id);
+                if (idx >= 0) state.cookbooks[idx] = updated;
+                showToast(
+                    checkbox.checked
+                        ? `Ajoutée au livre « ${cb.title} » !`
+                        : `Retirée du livre « ${cb.title} ».`
+                );
+            }
+        });
+
+        const titleSpan = document.createElement("span");
+        titleSpan.textContent = `📖 ${cb.title}`;
+        left.appendChild(checkbox);
+        left.appendChild(titleSpan);
+
+        const countSpan = document.createElement("span");
+        countSpan.className = "text-muted text-sm";
+        countSpan.textContent = `${cb.recipe_count} rec.`;
+
+        label.appendChild(left);
+        label.appendChild(countSpan);
+        listEl.appendChild(label);
+    });
+}
+
+async function handleQuickCreateCookbookForRecipe() {
+    const input = document.getElementById("quick-cookbook-title");
+    const title = input?.value.trim() || "";
+    if (!title || !state.activeAccountId || !state.assigningRecipeId) return;
+
+    try {
+        const createRes = await fetch(`/api/accounts/${state.activeAccountId}/cookbooks`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title }),
+        });
+        if (!createRes.ok) {
+            const err = await createRes.json().catch(() => ({}));
+            showToast(err.detail || "Impossible de créer ce livre.");
+            return;
+        }
+        const created = await createRes.json();
+        await fetch(
+            `/api/cookbooks/${created.id}/recipes/${state.assigningRecipeId}?account_id=${state.activeAccountId}`,
+            { method: "POST" }
+        );
+        input.value = "";
+        showToast(`Livre « ${created.title} » créé et recette ajoutée !`);
+        await loadAccountCookbooks();
+        renderRecipeCookbooksChecklist();
+    } catch (err) {
+        console.error("Quick create cookbook failed:", err);
+    }
+}
+
+async function openCookbookShareModal(cb) {
+    state.sharingCookbookId = cb.id;
+    const modal = document.getElementById("modal-cookbook-share");
+    const titleEl = document.getElementById("modal-cookbook-share-title");
+    if (titleEl) titleEl.textContent = `🤝 Partager « ${cb.title} »`;
+    if (modal) modal.style.display = "flex";
+
+    await loadAccountCookbooks();
+    await renderCookbookShareModalContent();
+}
+
+async function renderCookbookShareModalContent() {
+    const cb = state.cookbooks.find((c) => c.id === state.sharingCookbookId);
+    const select = document.getElementById("cookbook-share-account-select");
+    const listEl = document.getElementById("cookbook-shared-users-list");
+    if (!cb || !select || !listEl) return;
+
+    const alreadySharedIds = new Set((cb.shared_with || []).map((u) => u.account_id));
+
+    try {
+        const res = await fetch("/api/accounts");
+        if (res.ok) {
+            const accounts = await res.json();
+            const candidates = accounts.filter(
+                (a) => a.id !== state.activeAccountId && !alreadySharedIds.has(a.id)
+            );
+            if (candidates.length === 0) {
+                select.innerHTML = `<option value="">Tous les utilisateurs ont déjà accès</option>`;
+                select.disabled = true;
+            } else {
+                select.disabled = false;
+                select.innerHTML =
+                    `<option value="">-- Choisir un utilisateur --</option>` +
+                    candidates.map((a) => `<option value="${a.id}">${a.display_name} (@${a.username})</option>`).join("");
+            }
+        }
+    } catch (err) {
+        console.error("Failed to load accounts for cookbook sharing:", err);
+    }
+
+    if (!cb.shared_with || cb.shared_with.length === 0) {
+        listEl.innerHTML = `<p class="text-muted text-sm">Ce livre n'est partagé avec personne pour le moment.</p>`;
+        return;
+    }
+
+    listEl.innerHTML = "";
+    cb.shared_with.forEach((user) => {
+        const row = document.createElement("div");
+        row.className = "cookbook-shared-user-row";
+        row.innerHTML = `
+            <span>👤 <strong>${user.display_name}</strong> <span class="text-muted text-sm">(@${user.username})</span></span>
+            <button type="button" class="btn-danger-outline btn-sm btn-revoke-cb-share">✕ Retirer</button>
+        `;
+        row.querySelector(".btn-revoke-cb-share")?.addEventListener("click", async () => {
+            const res = await fetch(
+                `/api/cookbooks/${cb.id}/share/${user.account_id}?account_id=${state.activeAccountId}`,
+                { method: "DELETE" }
+            );
+            if (res.ok) {
+                const updated = await res.json();
+                const idx = state.cookbooks.findIndex((c) => c.id === updated.id);
+                if (idx >= 0) state.cookbooks[idx] = updated;
+                showToast(`Partage retiré pour ${user.display_name}.`);
+                renderCookbookShareModalContent();
+            }
+        });
+        listEl.appendChild(row);
+    });
+}
+
+async function handleConfirmCookbookShare() {
+    const select = document.getElementById("cookbook-share-account-select");
+    const targetId = parseInt(select?.value || "", 10);
+    if (!targetId || !state.sharingCookbookId || !state.activeAccountId) return;
+
+    try {
+        const res = await fetch(`/api/cookbooks/${state.sharingCookbookId}/share`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                account_id: state.activeAccountId,
+                target_account_id: targetId,
+            }),
+        });
+        if (res.ok) {
+            const updated = await res.json();
+            const idx = state.cookbooks.findIndex((c) => c.id === updated.id);
+            if (idx >= 0) state.cookbooks[idx] = updated;
+            showToast("Livre partagé avec succès !");
+            renderCookbookShareModalContent();
+        } else {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.detail || "Impossible de partager ce livre.");
+        }
+    } catch (err) {
+        console.error("Failed to share cookbook:", err);
+    }
 }

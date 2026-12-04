@@ -44,6 +44,9 @@
                 <button type="button" class="tab-btn" data-view="view-my-recipes" id="tab-my-recipes">
                     📖 Recettes
                 </button>
+                <button type="button" class="tab-btn" data-view="view-cookbooks" id="tab-cookbooks" style="display: none;">
+                    📚 Livret
+                </button>
                 <button type="button" class="tab-btn" data-view="view-create-recipe" id="tab-create-recipe" style="display: none;">
                     ➕ Créer une recette
                 </button>
@@ -475,6 +478,61 @@
             </div>
         </div>
 
+        <!-- ========================================== -->
+        <!-- VIEW 6: LIVRET (COOKBOOKS COLLECTION)      -->
+        <!-- ========================================== -->
+        <div id="view-cookbooks" class="app-view" style="display: none;">
+            <!-- Cookbooks list -->
+            <div id="cookbooks-list-section">
+                <div class="view-header-row">
+                    <div>
+                        <h2>📚 Mon Livret</h2>
+                        <p class="text-muted">Regroupez vos recettes dans des livres thématiques et partagez-les avec vos proches.</p>
+                    </div>
+                    <button type="button" id="btn-new-cookbook" class="btn-primary">
+                        + Nouveau livre
+                    </button>
+                </div>
+                <div id="cookbooks-grid" class="cookbooks-grid">
+                    <div class="loading-state">Chargement de votre livret...</div>
+                </div>
+            </div>
+
+            <!-- Single cookbook detail -->
+            <div id="cookbook-detail-section" style="display: none;">
+                <div class="view-header-row">
+                    <div>
+                        <button type="button" id="btn-back-to-cookbooks" class="btn-secondary btn-sm" style="margin-bottom: 0.5rem;">
+                            ← Retour au Livret
+                        </button>
+                        <div class="cookbook-detail-title-row">
+                            <h2 id="cookbook-detail-title">Livre</h2>
+                            <span id="cookbook-detail-author-badge" class="pill-shared-book" style="display: none;"></span>
+                        </div>
+                        <p id="cookbook-detail-desc" class="text-muted"></p>
+                        <div id="cookbook-detail-shared-bar" class="cookbook-shared-bar" style="display: none;"></div>
+                    </div>
+                    <div id="cookbook-detail-owner-actions" class="cookbook-detail-actions">
+                        <button type="button" id="btn-cookbook-add-recipes" class="btn-primary btn-sm">
+                            + Ajouter des recettes
+                        </button>
+                        <button type="button" id="btn-cookbook-share" class="btn-secondary btn-sm">
+                            🤝 Partager
+                        </button>
+                        <button type="button" id="btn-cookbook-edit" class="btn-secondary btn-sm">
+                            ✏️ Modifier
+                        </button>
+                        <button type="button" id="btn-cookbook-delete" class="btn-danger-outline btn-sm">
+                            🗑️ Supprimer
+                        </button>
+                    </div>
+                </div>
+                <div id="cookbook-recipes-list" class="recipe-cards-container">
+                    <div class="loading-state">Chargement des recettes du livre...</div>
+                </div>
+            </div>
+        </div>
+
     </main>
 
     <!-- Modal: Add dining profile -->
@@ -577,6 +635,112 @@
                 <div id="register-error-msg" class="auth-error-alert" style="display: none;"></div>
                 <button type="submit" id="btn-submit-register" class="btn-primary btn-block">Créer mon compte</button>
             </form>
+        </div>
+    </div>
+
+    <!-- Modal: Create or Edit Cookbook -->
+    <div id="modal-cookbook-form" class="modal-backdrop" style="display: none;">
+        <div class="modal-content modal-sm">
+            <div class="modal-header">
+                <h3 id="modal-cookbook-form-title">📚 Nouveau livre</h3>
+                <button type="button" class="btn-close-modal" id="btn-close-cookbook-form">✕</button>
+            </div>
+            <form id="form-cookbook">
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="cookbook-title-input" class="form-label">Nom du livre *</label>
+                        <input type="text" id="cookbook-title-input" class="form-input" placeholder="Ex: Livre de Mamie, Repas rapides..." required maxlength="150" />
+                    </div>
+                    <div class="form-group">
+                        <label for="cookbook-desc-input" class="form-label">Description (optionnel)</label>
+                        <textarea id="cookbook-desc-input" class="form-input" rows="2" placeholder="Ex: Les recettes familiales transmises par Mamie" maxlength="500"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" id="btn-cancel-cookbook-form">Annuler</button>
+                    <button type="submit" class="btn-primary" id="btn-save-cookbook">Enregistrer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Pick Recipes for a Cookbook -->
+    <div id="modal-cookbook-recipes" class="modal-backdrop" style="display: none;">
+        <div class="modal-content modal-md">
+            <div class="modal-header">
+                <div>
+                    <h3 id="modal-cookbook-recipes-title">📖 Choisir les recettes du livre</h3>
+                    <p class="text-muted text-sm" style="margin: 0.2rem 0 0 0;">Cochez ou décochez les recettes à associer à ce livre.</p>
+                </div>
+                <button type="button" class="btn-close-modal" id="btn-close-cookbook-recipes">✕</button>
+            </div>
+            <div class="prefs-search-bar">
+                <input type="text" id="cookbook-recipes-filter" class="search-input" placeholder="Rechercher une recette par titre..." />
+            </div>
+            <div id="cookbook-recipes-checklist" class="cookbook-checklist-container">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-primary btn-sm" id="btn-done-cookbook-recipes">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Assign a Recipe to Cookbooks (from Mes Recettes) -->
+    <div id="modal-recipe-cookbooks" class="modal-backdrop" style="display: none;">
+        <div class="modal-content modal-sm">
+            <div class="modal-header">
+                <div>
+                    <h3 id="modal-recipe-cookbooks-title">📚 Ajouter à un livre</h3>
+                    <p id="modal-recipe-cookbooks-subtitle" class="text-muted text-sm" style="margin: 0.2rem 0 0 0;"></p>
+                </div>
+                <button type="button" class="btn-close-modal" id="btn-close-recipe-cookbooks">✕</button>
+            </div>
+            <div class="modal-body">
+                <div id="recipe-cookbooks-checklist" class="cookbook-checklist-container">
+                    <!-- Dynamically populated -->
+                </div>
+                <div class="quick-create-cookbook-row">
+                    <input type="text" id="quick-cookbook-title" class="form-input" placeholder="Nouveau livre (ex: Livre de Mamie)..." maxlength="150" />
+                    <button type="button" id="btn-quick-create-cookbook" class="btn-primary btn-sm">+ Créer</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-primary btn-sm" id="btn-done-recipe-cookbooks">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Share a Cookbook with Users -->
+    <div id="modal-cookbook-share" class="modal-backdrop" style="display: none;">
+        <div class="modal-content modal-sm">
+            <div class="modal-header">
+                <div>
+                    <h3 id="modal-cookbook-share-title">🤝 Partager le livre</h3>
+                    <p class="text-muted text-sm" style="margin: 0.2rem 0 0 0;">Partagez ce livre et toutes ses recettes avec d'autres utilisateurs.</p>
+                </div>
+                <button type="button" class="btn-close-modal" id="btn-close-cookbook-share">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label" for="cookbook-share-account-select">Ajouter un utilisateur</label>
+                    <div class="cookbook-share-add-row">
+                        <select id="cookbook-share-account-select" class="form-input">
+                            <option value="">-- Choisir un utilisateur --</option>
+                        </select>
+                        <button type="button" id="btn-confirm-cookbook-share" class="btn-primary btn-sm">Partager</button>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top: 1rem;">
+                    <label class="form-label">Actuellement partagé avec</label>
+                    <div id="cookbook-shared-users-list" class="cookbook-shared-users-list">
+                        <!-- Dynamically populated -->
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-primary btn-sm" id="btn-done-cookbook-share">Fermer</button>
+            </div>
         </div>
     </div>
 

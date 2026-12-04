@@ -18,6 +18,8 @@ from backend.app.models.recipe import (
     RecipeShare,
     UserIngredientPreference,
     RecipeUpdateNotification,
+    Cookbook,
+    CookbookShare,
 )
 from backend.app.schemas.recipe import (
     AllergenOut,
@@ -38,6 +40,11 @@ from backend.app.schemas.recipe import (
     NotificationResponse,
     RecipeIngredientCreate,
     AuthSyncRequest,
+    CookbookCreate,
+    CookbookUpdate,
+    CookbookShareCreate,
+    CookbookSharedAccountOut,
+    CookbookOut,
 )
 from backend.app.services.recommendation import search_and_rank_recipes
 
@@ -720,3 +727,325 @@ def get_pending_season_ingredients(db: Session = Depends(get_db)):
         .order_by(Ingredient.name)
         .all()
     )
+
+
+def _serialize_cookbook(cb: Cookbook, viewer_account_id: int) -> CookbookOut:
+    """Convert a Cookbook ORM instance (with preloaded relations) into CookbookOut."""
+    recipe_ids = sorted(r.id for r in cb.recipes)
+    shared_with = [
+        CookbookSharedAccountOut(
+            account_id=s.shared_with_account.id,
+            display_name=s.shared_with_account.display_name,
+            username=s.shared_with_account.username,
+        )
+        for s in cb.shares
+        if s.shared_with_account is not None
+    ]
+    shared_with.sort(key=lambda x: x.display_name.lower())
+    shared_from_author = (
+        cb.source_cookbook.author.display_name
+        if cb.source_cookbook is not None and cb.source_cookbook.author is not None
+        else None
+    )
+    return CookbookOut(
+        id=cb.id,
+        account_id=cb.account_id,
+        author_name=cb.author.display_name if cb.author else "Inconnu",
+        title=cb.title,
+        description=cb.description,
+        is_own=(cb.account_id == viewer_account_id),
+        shared_from_author=shared_from_author,
+        recipe_ids=recipe_ids,
+        recipe_count=len(recipe_ids),
+        shared_with=shared_with,
+    )
+
+
+def _cookbook_load_options():
+    """Eager-loading options for Cookbook queries to avoid N+1 roundtrips."""
+    return [
+        selectinload(Cookbook.author),
+        selectinload(Cookbook.source_cookbook).selectinload(Cookbook.author),
+        selectinload(Cookbook.recipes),
+        selectinload(Cookbook.shares).selectinload(CookbookShare.shared_with_account),
+    ]
+
+
+@router.get("/accounts/{account_id}/cookbooks", response_model=list[CookbookOut])
+def list_account_cookbooks(account_id: int, db: Session = Depends(get_db)):
+    """List cookbooks belonging to an account (including editable copies shared from other users)."""
+    account = db.query(UserAccount).filter_by(id=account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+
+    own_cookbooks = (
+        db.query(Cookbook)
+        .options(*_cookbook_load_options())
+        .filter(Cookbook.account_id == account_id)
+        .order_by(Cookbook.title)
+        .all()
+    )
+    return [_serialize_cookbook(cb, account_id) for cb in own_cookbooks]
+
+
+@router.post("/accounts/{account_id}/cookbooks", response_model=CookbookOut, status_code=status.HTTP_201_CREATED)
+def create_cookbook(account_id: int, payload: CookbookCreate, db: Session = Depends(get_db)):
+    """Create a new cookbook for an account."""
+    account = db.query(UserAccount).filter_by(id=account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+
+    clean_title = payload.title.strip()
+    if not clean_title:
+        raise HTTPException(status_code=400, detail="Le titre du livre ne peut pas être vide.")
+
+    existing = (
+        db.query(Cookbook)
+        .filter(Cookbook.account_id == account_id, func.lower(Cookbook.title) == clean_title.lower())
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail=f"Un livre nommé « {clean_title} » existe déjà.")
+
+    clean_desc = payload.description.strip() if payload.description else None
+    cb = Cookbook(account_id=account_id, title=clean_title, description=clean_desc or None)
+    db.add(cb)
+    db.commit()
+
+    loaded = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cb.id).first()
+    return _serialize_cookbook(loaded, account_id)
+
+
+@router.put("/cookbooks/{cookbook_id}", response_model=CookbookOut)
+def update_cookbook(cookbook_id: int, payload: CookbookUpdate, db: Session = Depends(get_db)):
+    """Update a cookbook's title or description (owner only)."""
+    cb = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+    if cb.account_id != payload.account_id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur peut modifier ce livre.")
+
+    clean_title = payload.title.strip()
+    if not clean_title:
+        raise HTTPException(status_code=400, detail="Le titre du livre ne peut pas être vide.")
+
+    duplicate = (
+        db.query(Cookbook)
+        .filter(
+            Cookbook.account_id == payload.account_id,
+            Cookbook.id != cookbook_id,
+            func.lower(Cookbook.title) == clean_title.lower(),
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail=f"Un autre livre porte déjà le nom « {clean_title} ».")
+
+    cb.title = clean_title
+    cb.description = payload.description.strip() if payload.description else None
+    db.commit()
+    db.refresh(cb)
+    return _serialize_cookbook(cb, payload.account_id)
+
+
+@router.delete("/cookbooks/{cookbook_id}", status_code=status.HTTP_200_OK)
+def delete_cookbook(cookbook_id: int, account_id: int = Query(...), db: Session = Depends(get_db)):
+    """Delete a cookbook without deleting its recipes (owner only)."""
+    cb = db.query(Cookbook).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+    if cb.account_id != account_id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur peut supprimer ce livre.")
+
+    title = cb.title
+    db.delete(cb)
+    db.commit()
+    return {"message": f"Livre « {title} » supprimé."}
+
+
+@router.get("/cookbooks/{cookbook_id}/recipes", response_model=list[RecipeRecommendationOut])
+def list_cookbook_recipes(cookbook_id: int, account_id: int = Query(...), db: Session = Depends(get_db)):
+    """List full recipe details contained in a cookbook (for owner or shared recipients)."""
+    cb = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+
+    is_shared_recipient = any(s.shared_with_account_id == account_id for s in cb.shares)
+    if cb.account_id != account_id and not is_shared_recipient:
+        raise HTTPException(status_code=403, detail="Vous n'avez pas accès à ce livre.")
+
+    recipe_ids = [r.id for r in cb.recipes]
+    if not recipe_ids:
+        return []
+
+    return search_and_rank_recipes(
+        db=db,
+        available_ingredient_ids=[],
+        account_id=account_id,
+        target_recipe_ids=recipe_ids,
+        min_match_score=0.0,
+    )
+
+
+@router.post("/cookbooks/{cookbook_id}/recipes/{recipe_id}", response_model=CookbookOut)
+def add_recipe_to_cookbook(
+    cookbook_id: int,
+    recipe_id: int,
+    account_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Attach an existing recipe to a cookbook (owner only)."""
+    cb = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+    if cb.account_id != account_id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur peut modifier ce livre.")
+
+    recipe = db.query(Recipe).filter_by(id=recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recette introuvable.")
+
+    if all(r.id != recipe_id for r in cb.recipes):
+        cb.recipes.append(recipe)
+
+        # Propagate newly added recipe to linked copies owned by active share recipients
+        active_recipient_ids = {s.shared_with_account_id for s in cb.shares}
+        if active_recipient_ids:
+            linked_copies = (
+                db.query(Cookbook)
+                .options(selectinload(Cookbook.recipes))
+                .filter(
+                    Cookbook.source_cookbook_id == cb.id,
+                    Cookbook.account_id.in_(active_recipient_ids),
+                )
+                .all()
+            )
+            for copy_cb in linked_copies:
+                if all(r.id != recipe_id for r in copy_cb.recipes):
+                    copy_cb.recipes.append(recipe)
+
+        db.commit()
+        db.refresh(cb)
+
+    return _serialize_cookbook(cb, account_id)
+
+
+@router.delete("/cookbooks/{cookbook_id}/recipes/{recipe_id}", response_model=CookbookOut)
+def remove_recipe_from_cookbook(
+    cookbook_id: int,
+    recipe_id: int,
+    account_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Detach a recipe from a cookbook without deleting the recipe (owner only)."""
+    cb = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+    if cb.account_id != account_id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur peut modifier ce livre.")
+
+    cb.recipes = [r for r in cb.recipes if r.id != recipe_id]
+    db.commit()
+    db.refresh(cb)
+    return _serialize_cookbook(cb, account_id)
+
+
+@router.post("/cookbooks/{cookbook_id}/share", response_model=CookbookOut)
+def share_cookbook(cookbook_id: int, payload: CookbookShareCreate, db: Session = Depends(get_db)):
+    """Share a cookbook with another user account (owner only)."""
+    cb = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+    if cb.account_id != payload.account_id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur peut partager ce livre.")
+    if payload.target_account_id == cb.account_id:
+        raise HTTPException(status_code=400, detail="Vous ne pouvez pas partager un livre avec vous-même.")
+
+    target = db.query(UserAccount).filter_by(id=payload.target_account_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Compte destinataire introuvable.")
+
+    already = any(s.shared_with_account_id == target.id for s in cb.shares)
+    if not already:
+        db.add(CookbookShare(cookbook_id=cb.id, shared_with_account_id=target.id))
+
+        # Create (or re-link) an independent editable copy for the recipient
+        existing_copy = (
+            db.query(Cookbook)
+            .options(selectinload(Cookbook.recipes))
+            .filter(Cookbook.account_id == target.id, Cookbook.source_cookbook_id == cb.id)
+            .first()
+        )
+        if not existing_copy:
+            copy_title = cb.title
+            title_conflict = (
+                db.query(Cookbook)
+                .filter(Cookbook.account_id == target.id, func.lower(Cookbook.title) == copy_title.lower())
+                .first()
+            )
+            if title_conflict:
+                author_label = cb.author.display_name if cb.author else "partagé"
+                copy_title = f"{cb.title} ({author_label})"
+                suffix = 2
+                while (
+                    db.query(Cookbook)
+                    .filter(Cookbook.account_id == target.id, func.lower(Cookbook.title) == copy_title.lower())
+                    .first()
+                ):
+                    copy_title = f"{cb.title} ({author_label} {suffix})"
+                    suffix += 1
+
+            new_copy = Cookbook(
+                account_id=target.id,
+                title=copy_title,
+                description=cb.description,
+                source_cookbook_id=cb.id,
+                recipes=list(cb.recipes),
+            )
+            db.add(new_copy)
+        else:
+            existing_ids = {r.id for r in existing_copy.recipes}
+            for r in cb.recipes:
+                if r.id not in existing_ids:
+                    existing_copy.recipes.append(r)
+
+        db.commit()
+
+    reloaded = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cb.id).first()
+    return _serialize_cookbook(reloaded, payload.account_id)
+
+
+@router.delete("/cookbooks/{cookbook_id}/share/{target_account_id}", response_model=CookbookOut)
+def unshare_cookbook(
+    cookbook_id: int,
+    target_account_id: int,
+    account_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Revoke a cookbook share and stop syncing future recipes to the recipient's copy."""
+    cb = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cookbook_id).first()
+    if not cb:
+        raise HTTPException(status_code=404, detail="Livre introuvable.")
+    if cb.account_id != account_id:
+        raise HTTPException(status_code=403, detail="Seul l'auteur peut gérer les partages de ce livre.")
+
+    share = (
+        db.query(CookbookShare)
+        .filter_by(cookbook_id=cookbook_id, shared_with_account_id=target_account_id)
+        .first()
+    )
+    if share:
+        db.delete(share)
+
+    linked_copy = (
+        db.query(Cookbook)
+        .filter(Cookbook.account_id == target_account_id, Cookbook.source_cookbook_id == cookbook_id)
+        .first()
+    )
+    if linked_copy:
+        linked_copy.source_cookbook_id = None
+
+    db.commit()
+
+    reloaded = db.query(Cookbook).options(*_cookbook_load_options()).filter_by(id=cb.id).first()
+    return _serialize_cookbook(reloaded, account_id)

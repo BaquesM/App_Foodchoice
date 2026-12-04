@@ -324,3 +324,47 @@ class RecipeUpdateNotification(Base):
     recipe = relationship("Recipe")
     author = relationship("UserAccount", foreign_keys=[author_id])
     recipient_account = relationship("UserAccount", foreign_keys=[recipient_account_id])
+
+
+cookbook_recipes = Table(
+    "cookbook_recipes",
+    Base.metadata,
+    Column("cookbook_id", Integer, ForeignKey("cookbooks.id", ondelete="CASCADE"), primary_key=True),
+    Column("recipe_id", Integer, ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Cookbook(Base):
+    """User-created recipe book / collection (e.g. 'Livre de Mamie')."""
+    __tablename__ = "cookbooks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    account_id = Column(Integer, ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(150), nullable=False)
+    description = Column(Text, nullable=True)
+    source_cookbook_id = Column(Integer, ForeignKey("cookbooks.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    author = relationship("UserAccount")
+    source_cookbook = relationship("Cookbook", remote_side=[id])
+    recipes = relationship("Recipe", secondary=cookbook_recipes)
+    shares = relationship("CookbookShare", back_populates="cookbook", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        UniqueConstraint("account_id", "title", name="unique_account_cookbook_title"),
+    )
+
+
+class CookbookShare(Base):
+    """Direct share of a cookbook with another UserAccount."""
+    __tablename__ = "cookbook_shares"
+
+    id = Column(Integer, primary_key=True, index=True)
+    cookbook_id = Column(Integer, ForeignKey("cookbooks.id", ondelete="CASCADE"), nullable=False)
+    shared_with_account_id = Column(Integer, ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    cookbook = relationship("Cookbook", back_populates="shares")
+    shared_with_account = relationship("UserAccount")
+
+    __table_args__ = (
+        UniqueConstraint("cookbook_id", "shared_with_account_id", name="unique_cookbook_account_share"),
+    )

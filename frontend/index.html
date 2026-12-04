@@ -155,9 +155,24 @@
                         🌿 De saison (100%)
                     </button>
 
-                    <button type="button" class="recipe-filter-pill" data-recipe-filter="quickOnly">
-                        ⚡ ≤ 20 min
-                    </button>
+                    <div class="time-dropdown">
+                        <button type="button" class="recipe-filter-pill time-dropdown-btn" aria-expanded="false">
+                            ⏱️ <span class="time-filter-label">Temps</span> ▾
+                        </button>
+                        <div class="time-dropdown-menu" style="display: none;">
+                            <div class="time-dropdown-header">
+                                <span>Temps total max :</span>
+                                <strong class="time-slider-value">Illimité</strong>
+                            </div>
+                            <input type="range" class="time-range-slider" min="5" max="95" step="5" value="95" />
+                            <div class="time-slider-ticks">
+                                <span>5m</span>
+                                <span>30m</span>
+                                <span>60m</span>
+                                <span>Illimité</span>
+                            </div>
+                        </div>
+                    </div>
 
                     <button type="button" class="recipe-filter-reset" style="display: none;">
                         ✕ Réinitialiser
@@ -223,9 +238,24 @@
                     🌿 De saison (100%)
                 </button>
 
-                <button type="button" class="recipe-filter-pill" data-recipe-filter="quickOnly">
-                    ⚡ ≤ 20 min
-                </button>
+                <div class="time-dropdown">
+                    <button type="button" class="recipe-filter-pill time-dropdown-btn" aria-expanded="false">
+                        ⏱️ <span class="time-filter-label">Temps</span> ▾
+                    </button>
+                    <div class="time-dropdown-menu" style="display: none;">
+                        <div class="time-dropdown-header">
+                            <span>Temps total max :</span>
+                            <strong class="time-slider-value">Illimité</strong>
+                        </div>
+                        <input type="range" class="time-range-slider" min="5" max="95" step="5" value="95" />
+                        <div class="time-slider-ticks">
+                            <span>5m</span>
+                            <span>30m</span>
+                            <span>60m</span>
+                            <span>Illimité</span>
+                        </div>
+                    </div>
+                </div>
 
                 <button type="button" class="recipe-filter-reset" style="display: none;">
                     ✕ Réinitialiser

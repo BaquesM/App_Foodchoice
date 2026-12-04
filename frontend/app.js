@@ -26,7 +26,7 @@ function createEmptyRecipeFilters() {
         vegetarian: false,
         vegan: false,
         inSeasonOnly: false,
-        quickOnly: false,
+        maxTimeMinutes: null,
         excludedAllergens: new Set(),
     };
 }
@@ -1171,7 +1171,7 @@ function filterRecipeList(recipes, f) {
         if (f.vegetarian && r.is_vegetarian === false) return false;
         if (f.vegan && r.is_vegan === false) return false;
         if (f.inSeasonOnly && r.seasonality_score < 100) return false;
-        if (f.quickOnly && ((r.prep_time_minutes || 0) + (r.cook_time_minutes || 0)) > 20) return false;
+        if (f.maxTimeMinutes !== null && ((r.prep_time_minutes || 0) + (r.cook_time_minutes || 0)) > f.maxTimeMinutes) return false;
         for (const slug of f.excludedAllergens) {
             if (allergens.includes(slug)) return false;
         }
@@ -1234,7 +1234,7 @@ function applyRecipeFilters(scope) {
 
         const hasActiveFilter =
             f.ownOnly || f.glutenFree || f.lactoseFree || f.vegetarian || f.vegan ||
-            f.inSeasonOnly || f.quickOnly || excludedCount > 0;
+            f.inSeasonOnly || f.maxTimeMinutes !== null || excludedCount > 0;
         const resetBtn = bar.querySelector(".recipe-filter-reset");
         if (resetBtn) resetBtn.style.display = hasActiveFilter ? "inline-flex" : "none";
     }
@@ -1321,6 +1321,50 @@ function setupRecipeFilterBarListeners() {
             });
         }
 
+        const timeDropdown = bar.querySelector(".time-dropdown");
+        const timeBtn = bar.querySelector(".time-dropdown-btn");
+        const timeMenu = bar.querySelector(".time-dropdown-menu");
+        const timeSlider = bar.querySelector(".time-range-slider");
+        const timeValueEl = bar.querySelector(".time-slider-value");
+        const timeLabelEl = bar.querySelector(".time-filter-label");
+
+        function syncTimeFilterUI(sliderVal) {
+            if (sliderVal >= 95) {
+                filters.maxTimeMinutes = null;
+                if (timeValueEl) timeValueEl.textContent = "Illimité";
+                if (timeLabelEl) timeLabelEl.textContent = "Temps";
+                if (timeBtn) timeBtn.classList.remove("active");
+            } else {
+                filters.maxTimeMinutes = sliderVal;
+                if (timeValueEl) timeValueEl.textContent = `≤ ${sliderVal} min`;
+                if (timeLabelEl) timeLabelEl.textContent = `≤ ${sliderVal} min`;
+                if (timeBtn) timeBtn.classList.add("active");
+            }
+        }
+
+        if (timeBtn && timeMenu) {
+            timeBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const isOpen = timeMenu.style.display !== "none";
+                timeMenu.style.display = isOpen ? "none" : "block";
+                timeBtn.setAttribute("aria-expanded", String(!isOpen));
+            });
+
+            document.addEventListener("click", (e) => {
+                if (timeDropdown && !timeDropdown.contains(e.target) && timeMenu.style.display !== "none") {
+                    timeMenu.style.display = "none";
+                    timeBtn.setAttribute("aria-expanded", "false");
+                }
+            });
+        }
+
+        if (timeSlider) {
+            timeSlider.addEventListener("input", () => {
+                syncTimeFilterUI(parseInt(timeSlider.value, 10));
+                applyRecipeFilters(scope);
+            });
+        }
+
         const resetBtn = bar.querySelector(".recipe-filter-reset");
         if (resetBtn) {
             resetBtn.addEventListener("click", () => {
@@ -1330,7 +1374,7 @@ function setupRecipeFilterBarListeners() {
                 filters.vegetarian = false;
                 filters.vegan = false;
                 filters.inSeasonOnly = false;
-                filters.quickOnly = false;
+                filters.maxTimeMinutes = null;
                 filters.excludedAllergens.clear();
 
                 bar.querySelectorAll("[data-recipe-filter]").forEach((btn) => {
@@ -1339,6 +1383,10 @@ function setupRecipeFilterBarListeners() {
                 bar.querySelectorAll(".allergen-checkbox-list input[type='checkbox']").forEach((cb) => {
                     cb.checked = false;
                 });
+                if (timeSlider) {
+                    timeSlider.value = "95";
+                    syncTimeFilterUI(95);
+                }
 
                 applyRecipeFilters(scope);
             });
@@ -1865,8 +1913,8 @@ function addIngredientRow(data = null) {
     const impSelect = document.createElement("select");
     impSelect.className = "form-input ing-imp";
     impSelect.innerHTML = `
-        <option value="3">3 - Indispensable</option>
-        <option value="2" selected>2 - Majeur</option>
+        <option value="3" selected>3 - Indispensable</option>
+        <option value="2">2 - Majeur</option>
         <option value="1">1 - Optionnel</option>
     `;
 

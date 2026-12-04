@@ -1910,8 +1910,45 @@ function addStepRow(initialText = "") {
     const row = document.createElement("div");
     row.className = "step-form-row";
 
+    row.addEventListener("dragstart", (e) => {
+        if (!row.draggable) {
+            e.preventDefault();
+            return;
+        }
+        row.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", "");
+    });
+
+    row.addEventListener("dragend", () => {
+        row.draggable = false;
+        row.classList.remove("dragging");
+        renumberSteps();
+    });
+
+    row.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        const dragging = container.querySelector(".step-form-row.dragging");
+        if (!dragging || dragging === row) return;
+        const rect = row.getBoundingClientRect();
+        const insertAfter = e.clientY > rect.top + rect.height / 2;
+        if (insertAfter) {
+            container.insertBefore(dragging, row.nextSibling);
+        } else {
+            container.insertBefore(dragging, row);
+        }
+        renumberSteps();
+    });
+
     const badge = document.createElement("span");
     badge.className = "step-number-badge";
+    badge.title = "Glisser pour réorganiser cette étape";
+    badge.addEventListener("pointerdown", () => {
+        row.draggable = true;
+    });
+    badge.addEventListener("pointerup", () => {
+        row.draggable = false;
+    });
 
     const input = document.createElement("input");
     input.type = "text";

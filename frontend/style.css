@@ -976,6 +976,13 @@ body {
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     padding: 0.35rem 0.6rem;
+    transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.step-form-row.dragging {
+    opacity: 0.5;
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-light);
 }
 
 .step-number-badge {
@@ -991,6 +998,12 @@ body {
     justify-content: center;
     flex-shrink: 0;
     border: 1px solid var(--color-primary);
+    cursor: grab;
+    user-select: none;
+}
+
+.step-number-badge:active {
+    cursor: grabbing;
 }
 
 .step-text {

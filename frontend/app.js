@@ -27,6 +27,7 @@ function createEmptyRecipeFilters() {
         vegan: false,
         inSeasonOnly: false,
         maxTimeMinutes: null,
+        searchQuery: "",
         excludedAllergens: new Set(),
     };
 }
@@ -1170,12 +1171,27 @@ async function loadAccountRecipes() {
     }
 }
 
+function normalizeSearchText(str) {
+    return (str || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+}
+
 /**
- * Filter a recipe list according to active diet, allergen, seasonality, and quick-time filters.
+ * Filter a recipe list according to active search query, diet, allergen, seasonality, and max-time filters.
  */
 function filterRecipeList(recipes, f) {
+    const query = normalizeSearchText((f.searchQuery || "").trim());
     return recipes.filter((r) => {
         if (f.ownOnly && !r.is_own && !(r.shared_with_ids || []).includes(state.activeAccountId)) return false;
+        if (query) {
+            const titleMatch = normalizeSearchText(r.title).includes(query);
+            const ingMatch = (r.ingredients || []).some((ing) =>
+                normalizeSearchText(ing.name).includes(query)
+            );
+            if (!titleMatch && !ingMatch) return false;
+        }
         const allergens = r.allergens || [];
         if (f.glutenFree && allergens.includes("gluten")) return false;
         if (f.lactoseFree && allergens.includes("lait")) return false;
@@ -1245,7 +1261,7 @@ function applyRecipeFilters(scope) {
 
         const hasActiveFilter =
             f.ownOnly || f.glutenFree || f.lactoseFree || f.vegetarian || f.vegan ||
-            f.inSeasonOnly || f.maxTimeMinutes !== null || excludedCount > 0;
+            f.inSeasonOnly || f.maxTimeMinutes !== null || Boolean((f.searchQuery || "").trim()) || excludedCount > 0;
         const resetBtn = bar.querySelector(".recipe-filter-reset");
         if (resetBtn) resetBtn.style.display = hasActiveFilter ? "inline-flex" : "none";
     }
@@ -1386,6 +1402,7 @@ function setupRecipeFilterBarListeners() {
                 filters.vegan = false;
                 filters.inSeasonOnly = false;
                 filters.maxTimeMinutes = null;
+                filters.searchQuery = "";
                 filters.excludedAllergens.clear();
 
                 bar.querySelectorAll("[data-recipe-filter]").forEach((btn) => {
@@ -1398,11 +1415,40 @@ function setupRecipeFilterBarListeners() {
                     timeSlider.value = "95";
                     syncTimeFilterUI(95);
                 }
+                if (scope === "myRecipes") {
+                    const searchInput = document.getElementById("my-recipes-search-input");
+                    const clearBtn = document.getElementById("btn-clear-my-recipes-search");
+                    if (searchInput) searchInput.value = "";
+                    if (clearBtn) clearBtn.style.display = "none";
+                }
 
                 applyRecipeFilters(scope);
             });
         }
     });
+
+    // My Recipes search input listener
+    const myRecipesSearchInput = document.getElementById("my-recipes-search-input");
+    const btnClearMyRecipesSearch = document.getElementById("btn-clear-my-recipes-search");
+    if (myRecipesSearchInput) {
+        myRecipesSearchInput.addEventListener("input", () => {
+            const val = myRecipesSearchInput.value;
+            state.recipeFilters.myRecipes.searchQuery = val;
+            if (btnClearMyRecipesSearch) {
+                btnClearMyRecipesSearch.style.display = val.trim() ? "inline-flex" : "none";
+            }
+            applyRecipeFilters("myRecipes");
+        });
+    }
+    if (btnClearMyRecipesSearch && myRecipesSearchInput) {
+        btnClearMyRecipesSearch.addEventListener("click", () => {
+            myRecipesSearchInput.value = "";
+            state.recipeFilters.myRecipes.searchQuery = "";
+            btnClearMyRecipesSearch.style.display = "none";
+            applyRecipeFilters("myRecipes");
+            myRecipesSearchInput.focus();
+        });
+    }
 }
 
 /**

@@ -209,6 +209,13 @@
             <!-- Notifications banner for modified shared recipes -->
             <div id="shared-recipe-notifications" class="shared-notifications-container" style="display: none;"></div>
 
+            <!-- Search bar for My Recipes -->
+            <div class="my-recipes-search-wrapper">
+                <input type="text" id="my-recipes-search-input" class="search-input my-recipes-search-input"
+                    placeholder="🔍 Rechercher une recette par titre ou ingrédient (ex: gâteau, tarte, chocolat)..." autocomplete="off" />
+                <button type="button" id="btn-clear-my-recipes-search" class="btn-clear-search" style="display: none;" title="Effacer la recherche">✕</button>
+            </div>
+
             <!-- Recipe filters bar (shared by My Recipes & Visitor Recipes) -->
             <div id="my-recipes-filters" class="recipe-filters-bar" data-filter-scope="myRecipes">
                 <button type="button" id="btn-my-recipes-own-only" class="recipe-filter-pill" data-recipe-filter="ownOnly" style="display: none;">

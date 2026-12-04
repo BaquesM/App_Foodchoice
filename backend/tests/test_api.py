@@ -1016,6 +1016,57 @@ def test_recipe_manual_allergens():
     db.close()
 
 
+def test_new_ingredient_allergens_and_diet_sync():
+    """Verify creating a recipe with a brand-new ingredient persists its allergens and recomputes diet flags."""
+    accounts = client.get("/api/accounts").json()
+    curie = next(a for a in accounts if a["username"] == "curie")
+
+    payload = {
+        "account_id": curie["id"],
+        "title": "Wok test nouvel ingrédient allergène",
+        "instructions": "Faire sauter les légumes avec la sauce huître spéciale.",
+        "prep_time_minutes": 10,
+        "cook_time_minutes": 10,
+        "base_servings": 2,
+        "visibility": "private",
+        "ingredients": [
+            {
+                "name": "Sauce huître spéciale test",
+                "category": "condiment",
+                "quantity": 30,
+                "unit": "ml",
+                "importance": 2,
+                "available_months": list(range(1, 13)),
+                "season_unknown": False,
+                "allergens": ["mollusques", "soja"],
+            }
+        ],
+    }
+    res = client.post("/api/recipes", json=payload)
+    assert res.status_code == 201
+    created = res.json()
+    assert "mollusques" in created["allergens"]
+    assert "soja" in created["allergens"]
+    assert created["is_vegetarian"] is False
+    assert created["is_vegan"] is False
+
+    # Verify the new ingredient in DB has the allergens and synced diet
+    db = SessionLocal()
+    ing = db.query(Ingredient).filter_by(name="Sauce huître spéciale test").first()
+    assert ing is not None
+    assert set(ing.allergens) == {"mollusques", "soja"}
+    assert ing.diet.is_vegetarian is False
+    assert ing.diet.is_vegan is False
+
+    # Cleanup
+    rec = db.query(Recipe).filter_by(id=created["recipe_id"]).first()
+    if rec:
+        db.delete(rec)
+    db.delete(ing)
+    db.commit()
+    db.close()
+
+
 
 
 

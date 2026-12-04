@@ -99,6 +99,7 @@ class RecipeIngredientCreate(BaseModel):
     importance: int = Field(default=2, ge=1, le=3, description="1=Optional, 2=Major, 3=Essential")
     available_months: Optional[list[int]] = Field(default=None, description="Months in season (1-12) for new ingredient")
     season_unknown: bool = Field(default=False, description="Whether user selected 'Je sais pas' to warn admin for manual review")
+    allergens: list[str] = Field(default_factory=list, description="Allergen slugs for a newly created ingredient")
 
 
 class RecipeCreate(BaseModel):

@@ -335,6 +335,11 @@ def _save_recipe_ingredients(db: Session, recipe: Recipe, ingredients_payload: l
                         available_months=months,
                         needs_season_review=is_unknown,
                     )
+                    if item.allergens:
+                        ingredient.allergen_links = (
+                            db.query(Allergen).filter(Allergen.name.in_(item.allergens)).all()
+                        )
+                        ingredient.sync_diet()
                     db.add(ingredient)
                     db.flush()
 

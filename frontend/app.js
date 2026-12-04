@@ -2717,7 +2717,7 @@ function renderRecipeCards(recipes, targetContainerId = "recipes-list", showMatc
 
         // Sharing actions row
         const addToCookbookBtn = state.activeAccountId
-            ? `<button type="button" class="btn-secondary btn-sm btn-add-to-cookbook" data-id="${rec.recipe_id}" title="Ajouter ou retirer cette recette d'un livre">📚 Livret</button>`
+            ? `<button type="button" class="btn-secondary btn-sm btn-add-to-cookbook" data-id="${rec.recipe_id}" title="Ajouter ou retirer cette recette d'un livre">📚 Mes Livrets</button>`
             : "";
 
         let actionsRow = `
@@ -3478,7 +3478,7 @@ function renderCookbooksGrid() {
     if (!state.cookbooks || state.cookbooks.length === 0) {
         grid.innerHTML = `
             <div class="empty-state">
-                <p>📚 Votre livret est encore vide.</p>
+                <p>📚 Vous n'avez pas encore de livret.</p>
                 <p class="text-muted text-sm">Créez votre premier livre (ex : « Livre de Mamie ») pour y regrouper vos recettes !</p>
             </div>
         `;
